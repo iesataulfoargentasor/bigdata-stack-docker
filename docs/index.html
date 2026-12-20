@@ -51,19 +51,10 @@
   .note { border-color: var(--accent); } .warn { border-color: var(--warn); } .ok { border-color: var(--ok); }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 16px; margin: 16px 0; }
   .card { border: 1px solid var(--border); border-radius: 12px; padding: 18px; background: var(--panel); }
-  .card h4 { margin: 0 0 6px; font-size: 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
   .card .tag { font-size: 12px; color: var(--muted); }
   .card ul { padding-left: 18px; margin: 10px 0 0; font-size: 14.5px; }
-  .tabs { margin: 12px 0; }
-  .tabs .tab-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tabs button.t { padding: 6px 14px; border: 1px solid var(--border); border-bottom: none; border-radius: 8px 8px 0 0;
-                   background: var(--panel); color: var(--muted); cursor: pointer; font-size: 14px; }
-  .tabs button.t.active { background: var(--code); color: var(--text); }
-  .tabs .panel { display: none; } .tabs .panel.active { display: block; }
-  .tabs .panel .code { margin-top: 0; } .tabs .panel .code pre { border-top-left-radius: 0; }
-  .check { list-style: none; padding-left: 0; }
-  .check li { padding: 4px 0 4px 30px; position: relative; }
-  .check li::before { content: "☐"; position: absolute; left: 4px; color: var(--accent); }
+
   details { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 10px 0; background: var(--panel); }
   details summary { cursor: pointer; font-weight: 600; }
   .mermaid { background: #ffffff; border-radius: 10px; padding: 16px; margin: 16px 0; text-align: center; }
@@ -114,9 +105,8 @@
 
 <header class="hero">
   <h1>Stack de Big Data en Docker</h1>
-  <p>Guía paso a paso para desplegar en tu equipo un ecosistema completo de ingeniería de datos
-     con un único fichero de Docker Compose.</p>
-  <p>Clúster Hadoop del profesor y herramientas del stack docente de ingeniería de datos.</p>
+  <p>¿En qué ciudades tenemos más pedidos? Vamos a consultar una tienda de ejemplo y a preparar un informe de ventas. Elige el recorrido de la práctica y comprueba el resultado antes de terminar.</p>
+  <p><a href="#requisitos">Instalar en mi equipo</a> · <a href="#arrancar">Ya lo tengo instalado</a> · <a href="#tailscale">Usar el servidor del aula</a></p>
   <div class="badges">
     <span class="badge">Hadoop 3.3.6</span><span class="badge">MinIO</span>
     <span class="badge">Hive 4.0.1</span><span class="badge">Trino 476</span>
@@ -128,9 +118,13 @@
 <!-- ================================================================ MAPA -->
 <section id="mapa">
   <h2>Qué vamos a montar</h2>
-  <p>Cuatro capas: <strong>orquestación</strong>, <strong>motores</strong>, <strong>catálogo y origen</strong> y
-     <strong>almacenamiento + cómputo</strong>. HDFS y MinIO conviven a propósito para comparar el enfoque
-     clásico (cómputo junto al dato) con el moderno (object storage).</p>
+  <p><strong>Empieza por la pregunta de la práctica.</strong> El mapa reúne todos los servicios. Solo vas a encender los que necesites.</p>
+  <div class="cards">
+    <div class="card"><h3>Consultar · lake</h3><p>Trino consulta los pedidos de MySQL. Para comparar HDFS y MinIO guardarás dos tablas de ejemplo de TPC-H y las leerás también con Hive. Ambos motores comparten el catálogo que indica dónde están los ficheros.</p><a href="#probar-lake">Ver la prueba del lago</a></div>
+    <div class="card"><h3>Transformar · elt</h3><p>dlt copia los datos de MySQL a DuckDB. dbt los transforma en un informe por ciudad. Puedes hacerlo paso a paso en lab o ejecutar el mismo proceso con Airflow.</p><a href="#probar-elt">Ver la prueba de ventas</a></div>
+    <div class="card"><h3>Explorar · hadoop</h3><p>El NameNode sabe dónde está cada bloque. El DataNode lo guarda. YARN reparte el trabajo. Aquí dnnm reúne el DataNode y el NodeManager.</p><a href="#comprobar">Comprobar el nodo</a></div>
+  </div>
+  <details open><summary>Arquitectura completa y puertos</summary>
   <pre class="mermaid" tabindex="0" role="region" aria-label="Diagrama: desplaza horizontalmente para ver su contenido">
 flowchart TB
   subgraph O["Orquestación"]
@@ -150,208 +144,109 @@ flowchart TB
     MINIO["MinIO :9001"]
     YARN["YARN :8088"]
   end
-  AF -. orquesta .-> LAB
+  AF --> MYR
+  AF --> DB[("retail.duckdb")]
+  LAB --> DB
+  HMS --> META[("MySQL metastore")]
+  HS2 --> HDFS
+  HS2 --> MINIO
   TR --> HMS
   HS2 --> HMS
   TR --> HDFS
   TR --> MINIO
   TR --> MYR
   LAB --> MYR
-  LAB --> MINIO
-  HDFS --- YARN
+  LAB -. opcional .-> MINIO
+  YARN --- NM["NodeManager en dnnm"]
   </pre>
-  <div class="note"><strong>Nada arranca por defecto.</strong> Cada servicio pertenece a uno o varios
-    <em>profiles</em>. Se enciende sólo el escenario de la sesión: así no hace falta un equipo enorme.</div>
+  <p>Desde el navegador se usa localhost y el puerto publicado. Dentro de Docker, los servicios se encuentran por nombre. Por ejemplo, MinIO tiene su consola en localhost:9001 y su API en minio:9000. En cambio, namenode:9000 es HDFS. Son destinos distintos.</p></details>
+  <div class="note">Aquí usamos <strong>retail_db</strong>. Si la práctica del grupo hotelero de la UT3 incluye su propio Compose, sigue sus rutas y nombres. No arranques los dos clústeres a la vez.</div>
 </section>
 
-<!-- ================================================================ 0 -->
 <section id="requisitos">
-  <h2><span class="step">0</span>Requisitos</h2>
-  <div class="table-scroll" role="region" aria-label="Tabla: desplaza horizontalmente para ver todas las columnas" tabindex="0"><table>
-    <tr><th></th><th>Mínimo</th><th>Recomendado</th></tr>
-    <tr><td>Docker</td><td>Docker Desktop o Docker Engine con <strong>Compose v2.20+</strong></td><td>Última versión</td></tr>
-    <tr><td>Memoria para Docker</td><td>8 GB (un escenario a la vez)</td><td>12 GB o más para <code>all</code></td></tr>
-    <tr><td>Disco libre</td><td>15 GB</td><td>25 GB</td></tr>
-    <tr><td>CPU</td><td>4 núcleos</td><td>8 núcleos</td></tr>
-    <tr><td>Git</td><td colspan="2">Para clonar el repositorio</td></tr>
-  </table></div>
+  <h2><span class="step">0</span>Antes de empezar</h2>
 
-  <p>Comprueba tu instalación:</p>
-  <div class="code"><pre><code>docker --version
-docker compose version     # debe ser v2.20 o superior
-docker info --format "Memoria para Docker: {{.MemTotal}} bytes · CPUs: {{.NCPU}}"</code></pre></div>
+  <p>Necesitas Git y Docker con Compose 2.20 o posterior. En Windows 11 abre Docker Desktop con WSL 2 y contenedores Linux. En Ubuntu 22.04 usa Docker Engine con el complemento Compose o Docker Desktop. Mantén el mismo contexto de Docker entre sesiones.</p>
+  <p>Para un recorrido reserva 4 núcleos y 8 GB de RAM para Docker. Conviene tener 25 GB libres. La referencia es amd64. En Apple Silicon algunas imágenes requieren emulación y esta guía no se ha probado allí.</p>
+  <p>Abre PowerShell en Windows o la terminal de Ubuntu. Ejecuta las órdenes en esa ventana salvo cuando se indique otra consola.</p>
+<div class="code"><pre><code>git --version
+docker version
+docker compose version</code></pre></div>
 
-  <h3>Si usas Windows</h3>
-  <ul class="check">
-    <li>Docker Desktop con el motor <strong>WSL 2</strong> activado.</li>
-    <li>El disco virtual de Docker en una unidad con espacio:
-        <em>Settings → Resources → Advanced → Disk image location</em>.</li>
-    <li>Memoria suficiente para WSL. Crea o edita <code>%UserProfile%\.wslconfig</code> y reinicia con <code>wsl --shutdown</code>:</li>
-  </ul>
-  <div class="code"><pre><code>[wsl2]
-memory=10GB
-processors=6</code></pre></div>
-  <div class="warn"><strong>Ojo con <code>docker-scout</code>.</strong> Tras construir imágenes, Docker Desktop analiza
-    vulnerabilidades con este proceso, que puede ocupar varios GB de RAM y dejar el equipo sin memoria.
-    Si todo va muy lento, búscalo en el Administrador de tareas.</div>
-
-  <h3>Si usas un Mac con chip Apple</h3>
-  <p>Funciona, pero las imágenes de Hadoop y Hive sólo existen para <code>amd64</code> y se ejecutan
-     emuladas (más lentas). El resto es nativo.</p>
+  <div class="ok">Continúa cuando veas las versiones de Git y Compose y las dos secciones <strong>Client</strong> y <strong>Server</strong> de Docker. Si falta Server, consulta <a href="#problemas">problemas frecuentes</a>.</div>
 </section>
 
-<!-- ================================================================ 1 -->
 <section id="clonar">
-<h2>Despliegue rápido</h2>
-<h3>Preparar Windows 11 o Ubuntu 22.04</h3>
-<p>Instala Git y Docker. En Windows 11, abre Docker Desktop con el motor WSL 2 y contenedores Linux. En Ubuntu 22.04, utiliza Docker Engine con el complemento Compose v2 o Docker Desktop. Usa siempre el mismo motor/contexto para acceder a tus volúmenes.</p>
-<p>Comprueba en PowerShell (Windows) o Terminal (Ubuntu):</p>
-<div class="code"><pre><code>docker version
-docker compose version</code></pre></div>
-<p>docker version debe mostrar Client y Server. Si sólo aparece Client o un error 500, resuelve primero el arranque de Docker. Compose debe ser 2.20 o posterior.</p>
-<h3>Descargar y preparar el proyecto</h3>
+  <h2><span class="step">1</span>Preparar la carpeta</h2>
+
+  <h3>Primera instalación</h3>
+  <p>Desde una carpeta de trabajo de tu usuario, descarga el proyecto completo. Conserva juntos los scripts, las configuraciones y los datos.</p>
 <div class="code"><pre><code>git clone https://github.com/iesataulfoargentasor/bigdata-stack-docker.git
 cd bigdata-stack-docker</code></pre></div>
-<p>Windows 11 — PowerShell:</p>
-<div class="code"><pre><code>if (-not (Test-Path .env)) { Copy-Item .env.example .env }</code></pre></div>
-<p>Ubuntu 22.04 — Terminal:</p>
-<div class="code"><pre><code>if [ ! -f .env ]; then cp .env.example .env; fi
-sed -i &quot;s/^AIRFLOW_UID=.*/AIRFLOW_UID=$(id -u)/&quot; .env</code></pre></div>
-<p>Esto guarda el usuario de Ubuntu en .env, para que Lab y Airflow puedan escribir en workspace. No hace falta repetirlo en cada terminal. Ejecuta Docker con tu usuario habitual, con acceso al motor; no clones ni prepares workspace con sudo. Si ya contiene archivos de otro usuario, revisa su propietario. Una variable AIRFLOW_UID exportada en la terminal prevalece sobre .env: elimínala o haz que coincida con él.</p>
-<h3>Elegir un escenario y arrancar</h3>
-<p>Ejecuta uno de los siguientes comandos; funcionan en ambos sistemas:</p>
-<div class="code"><pre><code># Lago: HDFS + YARN + MinIO + Hive + Trino + datos retail
-docker compose -f docker-compose.stack.yml --profile lake up -d --wait --wait-timeout 600
 
-# O bien ELT: MinIO + JupyterLab + DuckDB/dlt/dbt + Airflow
-docker compose -f docker-compose.stack.yml --profile elt up -d --wait --wait-timeout 600</code></pre></div>
-<p>La primera descarga es grande. El tiempo de arranque depende del equipo. --wait comprueba la disponibilidad declarada de los servicios, pero no sustituye a probar los ejercicios. Los servicios de inicialización deben terminar con código 0.</p>
-<div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile all ps -a</code></pre></div>
-<p>Los scripts Hadoop del repositorio se montan sobre las imágenes publicadas: no necesitas reconstruirlas para aplicar estas correcciones. Conserva las carpetas scripts, NameNode, ResourceManager y DataNode-NodeManager junto al Compose.</p>
-<h3>Entre sesiones y al actualizar</h3>
-<div class="code"><pre><code># Parar sin borrar datos
-docker compose -f docker-compose.stack.yml --profile all stop
-
-# Volver a iniciar el escenario elegido y comprobarlo
-docker compose -f docker-compose.stack.yml --profile lake up -d --wait --wait-timeout 600
-
-# Actualizar una clonación existente
-git pull --ff-only
-# Después, repite el comando up del escenario que uses.</code></pre></div>
-<p>Si actualizas desde una versión anterior, ejecuta primero stop, prepara .env y luego usa up para aplicar los cambios. down elimina contenedores y red, pero conserva los volúmenes. No uses down -v para solucionar errores: elimina los datos persistentes. No levantes a la vez el Hadoop mínimo y el stack completo: comparten nombres y puertos.</p>
-<h3>Comprobaciones después de arrancar</h3>
-<p>Para lake:</p>
-<div class="code"><pre><code>docker compose -f docker-compose.stack.yml exec namenode hdfs dfsadmin -report
-docker compose -f docker-compose.stack.yml exec namenode hdfs dfs -ls /user /tmp
-docker compose -f docker-compose.stack.yml exec trino trino --execute &quot;SELECT count(*) FROM mysql.retail_db.orders&quot;</code></pre></div>
-<p>Debe haber un DataNode activo, las carpetas preparadas y 20000 pedidos en una carga nueva. Para elt, abre http://localhost:8888, crea y guarda un cuaderno; abre Airflow en http://localhost:8082 (admin/admin) y ejecuta elt_retail. Sus tres tareas deben terminar bien. Cierra las conexiones a DuckDB del cuaderno antes de ejecutar el DAG. Sus ejecuciones se procesan de una en una; no ejecutes a la vez el ELT manual y el de Airflow.</p>
-<p>Ante un fallo:</p>
-<div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile all ps -a
-docker compose -f docker-compose.stack.yml logs --tail 100 NOMBRE_DEL_SERVICIO</code></pre></div>
-<p>Sustituye NOMBRE_DEL_SERVICIO por el que falla. No borres volúmenes para repetir el arranque.</p>
-<h3>Kafka</h3>
-<div class="code"><pre><code>docker compose -f docker-compose.kafka.yml up -d --wait --wait-timeout 600</code></pre></div>
-<p>Abre http://localhost:8083. Los tres brokers tienen volúmenes independientes y conservan los datos tras down seguido de up. Los clientes del mismo equipo usan localhost:29092, localhost:39092 y localhost:49092. Para clientes en otros equipos, configura KAFKA_EXTERNAL_HOST en .env con la IP o DNS accesible del servidor y vuelve a ejecutar up. Los puertos 29092, 39092 y 49092 deben ser accesibles desde esos clientes. La consola web puede usarse junto con Trino, que sigue en el puerto 8080.</p>
-<p>Si ya utilizabas Kafka antes de esta actualización, exporta primero los mensajes que quieras conservar. El diseño anterior guardaba los datos dentro de los contenedores; los volúmenes nuevos no copian automáticamente esos mensajes. Esta actualización crea un almacenamiento persistente nuevo al recrear los brokers.</p>
-<h3>Alcance de la validación</h3>
-<p>Puedes validar los archivos Compose, las dependencias y los puertos con: python scripts/validate-compose.py (en Ubuntu: python3 scripts/validate-compose.py). Esta validación no arranca contenedores. Antes de dar una instalación por lista para clase, realiza las comprobaciones anteriores y una prueba de escritura, lectura y recreación conservando los volúmenes. El 28/10/2026 se verificaron en Windows con Docker Desktop los escenarios lake y elt y el clúster Kafka: consultas, flujo ELT y persistencia de lake y Kafka tras recrear contenedores. Ubuntu nativo y el perfil all simultáneo no se han probado en ejecución. Consulta el informe de validación para conocer el alcance exacto. <a href="validacion-2026-10-28.txt">Informe de las pruebas reales</a>.</p>
+  <details><summary>Ya tengo una copia</summary><p>Abre la terminal dentro de tu carpeta original. Si solo vuelves a clase, salta al <a href="#arrancar">arranque</a>. Para actualizar, para primero tu escenario y revisa tus cambios con <code>git status</code>. Si tienes cambios propios, guárdalos antes de actualizar. Si usabas Kafka, lee primero el aviso del paso 3.</p><div class="code"><pre><code>git pull --ff-only</code></pre></div>
+</details>
+  <h3>Prepara .env solo en tu sistema</h3>
+  <p>Este archivo guarda los ajustes locales. En Ubuntu el identificador de tu usuario permite escribir en workspace. Ejecuta el bloque sin sudo. Si ya existe .env, se conserva y en Ubuntu solo se ajusta AIRFLOW_UID.</p>
+  <details><summary>Windows 11 · PowerShell</summary><div class="code"><pre><code>if (-not (Test-Path .env)) { Copy-Item .env.example .env }</code></pre></div>
+</details>
+  <details><summary>Ubuntu · Bash</summary><div class="code"><pre><code>if [ ! -f .env ]; then cp .env.example .env; fi
+if grep -q '^AIRFLOW_UID=' .env; then
+  sed -i "s/^AIRFLOW_UID=.*/AIRFLOW_UID=$(id -u)/" .env
+else
+  printf '\nAIRFLOW_UID=%s\n' "$(id -u)" &gt;&gt; .env
+fi</code></pre></div>
+</details>
+  <p>Si has definido AIRFLOW_UID en la terminal, su valor prevalece. En Ubuntu debe coincidir con <code>id -u</code>.</p>
 </section>
 
-<section id="atajos">
-  <h2>Atajo para los siguientes apartados</h2>
-  <p>Para no repetir <code>-f docker-compose.stack.yml</code> en cada orden, indícale a Compose qué fichero usar:</p>
-  <div class="tabs">
-    <div class="tab-buttons">
-      <button class="t active" data-tab="ps">Windows (PowerShell)</button>
-      <button class="t" data-tab="sh">Linux / macOS</button>
-    </div>
-    <div class="panel active" data-panel="ps"><div class="code"><pre><code>$env:COMPOSE_FILE = "docker-compose.stack.yml"</code></pre></div></div>
-    <div class="panel" data-panel="sh"><div class="code"><pre><code>export COMPOSE_FILE=docker-compose.stack.yml
-# Prepara .env siguiendo el apartado anterior; queda guardado entre sesiones.</code></pre></div></div>
-  </div>
-  <div class="note">El resto de la guía asume que has definido <code>COMPOSE_FILE</code>. Si no, añade
-    <code>-f docker-compose.stack.yml</code> detrás de <code>docker compose</code>.</div>
-</section>
-
-<!-- ================================================================ 2 -->
 <section id="escenario">
-  <h2><span class="step">2</span>Elegir escenario</h2>
-  <p>Elige el <em>profile</em> según lo que vayas a trabajar en la sesión:</p>
-  <div class="cards">
-    <div class="card">
-      <h4>🏞️ lake</h4><div class="tag">Consultar el lago</div>
-      <ul><li>HDFS + YARN</li><li>MinIO</li><li>Hive Metastore + HiveServer2</li><li>Trino</li><li>MySQL <code>retail_db</code> (federación)</li></ul>
-      <p><strong>~5 GB de RAM</strong></p>
-    </div>
-    <div class="card">
-      <h4>🔁 elt</h4><div class="tag">Ingesta, transformación y orquestación</div>
-      <ul><li>MinIO</li><li>lab: JupyterLab, DuckDB, dlt, dbt</li><li>MySQL <code>retail_db</code></li><li>Airflow + Postgres</li></ul>
-      <p><strong>~3 GB de RAM</strong></p>
-    </div>
-    <div class="card">
-      <h4>🧱 all</h4><div class="tag">Todo a la vez</div>
-      <ul><li>Los dos anteriores</li><li>+ client Hadoop con Jupyter</li></ul>
-      <p><strong>≥ 10 GB de RAM</strong></p>
-    </div>
-  </div>
-  <p>También hay profiles de componente (<code>hadoop</code>, <code>minio</code>, <code>hive</code>, <code>trino</code>,
-     <code>lab</code>, <code>airflow</code>) y se pueden combinar:</p>
-  <div class="code"><pre><code>docker compose --profile lake --profile lab up -d</code></pre></div>
-  <pre class="mermaid" tabindex="0" role="region" aria-label="Diagrama: desplaza horizontalmente para ver su contenido">
-flowchart LR
-  lake([lake]):::p --> hadoop & minio & hive & trino & retail[(mysql-retail)]
-  elt([elt]):::p --> minio & lab & airflow
-  lab --> retail
-  airflow --> retail
-  classDef p fill:#1f6feb,color:#fff,stroke:#1f6feb
-  </pre>
+  <h2><span class="step">2</span>Elegir un solo recorrido</h2>
+
+  <div class="warn" id="atajos"><strong>Usa siempre el nombre del archivo.</strong> Sin <code>-f</code>, una terminal nueva sin COMPOSE_FILE selecciona docker-compose.yml, el Hadoop mínimo. El archivo docker-compose.stack.yml necesita un perfil. Cada botón de esta guía incluye la orden completa.</div>
+  <p>Para la primera sesión elige <strong>lake</strong> si vas a hacer SQL, <strong>elt</strong> para preparar ventas o <strong>hadoop</strong> para trabajar con bloques y cuadernos. Si cambias de recorrido, <a href="#operacion">para el anterior</a>. El perfil all incluye 18 servicios y requiere unos 12 GB de RAM o más. Kafka va aparte.</p>
 </section>
 
-<!-- ================================================================ 3 -->
 <section id="arrancar">
-  <h2><span class="step">3</span>Arrancar</h2>
-  <div class="code"><pre><code># Escenario lago
-docker compose --profile lake up -d --wait --wait-timeout 600
+  <h2><span class="step">3</span>Arrancar desde la carpeta del proyecto</h2>
 
-# o escenario ELT
-docker compose --profile elt up -d --wait --wait-timeout 600</code></pre></div>
-
-  <div class="warn"><strong>La primera vez descarga unos 12 GB</strong> de imágenes
-    (<code>profesorbigdata/*:v2.0</code> en Docker Hub) y el tiempo depende de la conexión.
-    El tiempo de arranque depende del equipo. <code>--build</code> sólo hace falta si has
-    modificado un Dockerfile y quieres reconstruir la imagen en tu equipo.</div>
-
-  <h3>Qué está pasando</h3>
-  <p>Los servicios arrancan en cadena: las dependencias esperan sus comprobaciones de salud o la finalización de la inicialización. HDFS prepara sus carpetas después de salir del modo seguro y Trino espera a la carga de retail.</p>
-  <pre class="mermaid" tabindex="0" role="region" aria-label="Diagrama: desplaza horizontalmente para ver su contenido">
-flowchart LR
-  nn[namenode] --> dn[dnnm] --> hi[hdfs-init] --> hms[hive-metastore] --> hs2[hiveserver2]
-  my[mysql-metastore] --> hms
-  hms --> tr[trino]
-  mi[minio] --> mii[minio-init] --> tr
-  </pre>
-  <div class="note">Si un <code>up</code> termina con <code>dependency failed to start</code> en un equipo lento,
-    consulta primero los logs del servicio. Si sólo faltaba tiempo, repite el mismo comando; no borres los volúmenes.</div>
+  <p>Abre solo tu recorrido. La primera orden muestra los servicios sin arrancarlos. Si coinciden, ejecuta la segunda. La descarga inicial puede tardar varios minutos. Después, Compose espera hasta 600 segundos a que los servicios estén listos según sus comprobaciones.</p>
+<details name="perfil"><summary>lake · SQL con Trino y Hive · 9 activos y 3 de inicio</summary><p>1. Comprueba que salen 12 nombres.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile lake config --services</code></pre></div>
+<p>2. Arranca y pasa al <a href="#comprobar">paso 4</a>.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile lake up -d --wait --wait-timeout 600</code></pre></div>
+</details>
+<details name="perfil"><summary>elt · Ventas con dbt y Airflow · 6 activos y 3 de inicio</summary><p>1. Comprueba que salen 9 nombres.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile elt config --services</code></pre></div>
+<p>2. Arranca y pasa al <a href="#comprobar">paso 4</a>.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile elt up -d --wait --wait-timeout 600</code></pre></div>
+</details>
+<details name="perfil"><summary>hadoop · HDFS y YARN · 4 activos y 1 de inicio</summary><p>1. Comprueba que salen 5 nombres.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile hadoop config --services</code></pre></div>
+<p>2. Arranca y pasa al <a href="#comprobar">paso 4</a>.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile hadoop up -d --wait --wait-timeout 600</code></pre></div>
+</details>
+<details name="perfil"><summary>Kafka · solo para prácticas de mensajería</summary>
+<p>Si usabas la versión antigua sin volúmenes, exporta antes los mensajes que quieras conservar. Recrear los brokers no los migra.</p><div class="code"><pre><code>docker compose -f docker-compose.kafka.yml up -d --wait --wait-timeout 600</code></pre></div>
+<p>Abre <a href="http://localhost:8083">Kafka UI</a> y comprueba que aparecen tres brokers. Los clientes locales usan los puertos 29092, 39092 y 49092. Al terminar, para este proyecto por separado.</p><div class="code"><pre><code>docker compose -f docker-compose.kafka.yml stop</code></pre></div>
+</details>
 </section>
-
-<!-- ================================================================ 4 -->
 <section id="comprobar">
   <h2><span class="step">4</span>Comprobar</h2>
-  <div class="code"><pre><code>docker compose --profile all ps -a</code></pre></div>
-  <p>Lo correcto es ver los servicios en <code>Up (healthy)</code> y los de inicialización en <code>Exited (0)</code>:</p>
+  <div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile all ps -a</code></pre></div>
+  <p>Busca solo los nombres de tu recorrido. Es normal ver los servicios en <code>Up (healthy)</code> y los de inicialización en <code>Exited (0)</code>:</p>
   <div class="table-scroll" role="region" aria-label="Tabla: desplaza horizontalmente para ver todas las columnas" tabindex="0"><table>
     <tr><th>Estado esperado</th><th>Contenedores</th></tr>
-    <tr><td>✅ <code>Up (healthy)</code></td><td>namenode, dnnm, resourcemanager, minio, mysql-*, hive-metastore, hiveserver2, trino, postgres-airflow, airflow-*</td></tr>
+    <tr><td>✅ <code>Up (healthy)</code></td><td>namenode, dnnm, resourcemanager, minio, mysql-*, hive-metastore, hiveserver2, trino, postgres-airflow, airflow-webserver, airflow-scheduler</td></tr>
     <tr><td>✅ <code>Up</code></td><td>lab, client</td></tr>
     <tr><td>✅ <code>Exited (0)</code></td><td>hdfs-init, minio-init, retail-init, airflow-init</td></tr>
-    <tr><td>❌ <code>Exited (1)</code> o <code>unhealthy</code></td><td>Mira sus logs: <code>docker compose logs NOMBRE</code></td></tr>
+    <tr><td>❌ <code>Exited (1)</code> o <code>unhealthy</code></td><td>Mira sus logs: <code>docker compose -f docker-compose.stack.yml --profile all logs --tail 100 NOMBRE</code></td></tr>
   </table></div>
 
-  <h3>Interfaces web</h3>
+  <h3>Si elegiste hadoop o lake</h3>
+<div class="code"><pre><code>docker exec namenode hdfs dfsadmin -report
+docker exec namenode hdfs dfs -ls /user /tmp</code></pre></div>
+
+  <p>Busca <strong>Live datanodes (1)</strong> y comprueba que ambas rutas se pueden listar. En YARN debe aparecer un nodo activo. Con hadoop ya puedes abrir el cuaderno en 8889. Con lake sigue al <a href="#probar-lake">paso 5</a>. Con elt ve directamente al <a href="#probar-elt">paso 6</a>.</p>
+  <h3>Interfaces web</h3><p>Usa solo datos de prácticas. Las credenciales son públicas. Mantén los servicios en tu equipo y no compartas Jupyter sin autenticación.</p>
   <div class="table-scroll" role="region" aria-label="Tabla: desplaza horizontalmente para ver todas las columnas" tabindex="0"><table>
     <tr><th>Servicio</th><th>URL</th><th>Credenciales</th><th>Escenario</th></tr>
-    <tr><td>HDFS NameNode</td><td><a href="http://localhost:9870">localhost:9870</a></td><td>—</td><td>lake</td></tr>
-    <tr><td>YARN ResourceManager</td><td><a href="http://localhost:8088">localhost:8088</a></td><td>—</td><td>lake</td></tr>
+    <tr><td>HDFS NameNode</td><td><a href="http://localhost:9870">localhost:9870</a></td><td>—</td><td>lake, hadoop</td></tr>
+    <tr><td>YARN ResourceManager</td><td><a href="http://localhost:8088">localhost:8088</a></td><td>—</td><td>lake, hadoop</td></tr>
     <tr><td>Trino</td><td><a href="http://localhost:8080">localhost:8080</a></td><td>cualquier usuario</td><td>lake</td></tr>
     <tr><td>HiveServer2</td><td><a href="http://localhost:10002">localhost:10002</a></td><td>—</td><td>lake</td></tr>
     <tr><td>MinIO (consola)</td><td><a href="http://localhost:9001">localhost:9001</a></td><td><code>minioadmin</code> / <code>minioadmin</code></td><td>lake, elt</td></tr>
@@ -364,28 +259,34 @@ flowchart LR
 <!-- ================================================================ 5 -->
 <section id="probar-lake">
   <h2><span class="step">5</span>Primera prueba: el lago</h2>
-  <p>Abre la consola de Trino:</p>
+  <p>Abre Trino desde la terminal. Espera al indicador <code>trino&gt;</code> antes de pegar el SQL.</p>
   <div class="code"><pre><code>docker exec -it trino trino</code></pre></div>
   <p>Y ejecuta estas sentencias. Trino escribe Parquet, registra la tabla en el metastore y la vuelve a leer:</p>
   <div class="code"><pre><code>-- En HDFS
-CREATE SCHEMA hive.demo WITH (location = 'hdfs://namenode:9000/user/hive/warehouse/demo.db');
-CREATE TABLE hive.demo.nation WITH (format = 'PARQUET') AS SELECT * FROM tpch.tiny.nation;
+CREATE SCHEMA IF NOT EXISTS hive.demo WITH (location = 'hdfs://namenode:9000/user/hive/warehouse/demo.db');
+CREATE TABLE IF NOT EXISTS hive.demo.nation WITH (format = 'PARQUET') AS SELECT * FROM tpch.tiny.nation;
 SELECT count(*) FROM hive.demo.nation;      -- 25
 
 -- En MinIO
-CREATE SCHEMA hive.minio WITH (location = 's3a://warehouse/minio.db');
-CREATE TABLE hive.minio.region WITH (format = 'PARQUET') AS SELECT * FROM tpch.tiny.region;
+CREATE SCHEMA IF NOT EXISTS hive.minio WITH (location = 's3a://warehouse/minio.db');
+CREATE TABLE IF NOT EXISTS hive.minio.region WITH (format = 'PARQUET') AS SELECT * FROM tpch.tiny.region;
 SELECT count(*) FROM hive.minio.region;     -- 5
 
--- Federación con MySQL
+SELECT count(*) FROM mysql.retail_db.orders;  -- 20000 en una carga nueva
+-- Consulta de dos catálogos con una fila por recuento
+SELECT n.paises, p.pedidos
+FROM (SELECT count(*) AS paises FROM hive.demo.nation) n
+CROSS JOIN (SELECT count(*) AS pedidos FROM mysql.retail_db.orders) p;
+
+-- ¿Qué ciudades tienen más pedidos?
 SELECT c.customer_city, count(*) AS pedidos
 FROM mysql.retail_db.orders o
 JOIN mysql.retail_db.customers c ON o.order_customer_id = c.customer_id
 GROUP BY 1 ORDER BY 2 DESC LIMIT 5;</code></pre></div>
 
-  <p>El catálogo es compartido: lo que crea Trino lo ve HiveServer2.</p>
-  <div class="code"><pre><code>docker exec -it hiveserver2 beeline -u "jdbc:hive2://localhost:10000/" -e "SHOW DATABASES; SELECT count(*) FROM demo.nation;"</code></pre></div>
-  <div class="ok">✅ Si ves <code>25</code> desde Trino y desde Hive, el lago funciona: HDFS, MinIO, metastore y los dos motores.</div>
+  <p>Las tablas existentes se reutilizan. Para probar una nueva escritura usa otros nombres en ambos motores. Escribe <code>exit</code> en Trino. De vuelta en PowerShell o Bash, abre Beeline para comprobar que Hive encuentra ambas tablas en el catálogo compartido.</p>
+  <div class="code"><pre><code>docker exec -it hiveserver2 beeline -u "jdbc:hive2://localhost:10000/" -e "SHOW DATABASES; SELECT count(*) FROM demo.nation; SELECT count(*) FROM minio.region;"</code></pre></div>
+  <div class="ok">✅ Busca en ambos motores <strong>25 países en HDFS y 5 regiones en MinIO</strong>. Si solo ves 25, aún falta verificar MinIO. En Trino la consulta combinada debe devolver 25 y 20000 en una carga nueva.</div>
 </section>
 
 <!-- ================================================================ 6 -->
@@ -395,15 +296,19 @@ GROUP BY 1 ORDER BY 2 DESC LIMIT 5;</code></pre></div>
 flowchart LR
   MY[("mysql-retail")] -- "dlt (EL)" --> RAW["retail_raw"]
   RAW -- "dbt (T)" --> STG["main_staging"] --> MART["main_marts"]
-  AF{{"Airflow"}} -. orquesta .-> MY
-  </pre>
-  <h3>A mano, en el nodo lab</h3>
-  <div class="code"><pre><code>docker exec lab python /workspace/dlt/mysql_to_duckdb.py
-docker exec -w /workspace/dbt/retail lab dbt run
-docker exec -w /workspace/dbt/retail lab dbt test
-docker exec lab duckdb /workspace/data/retail.duckdb -c "SELECT * FROM main_marts.ventas_por_ciudad LIMIT 5;"</code></pre></div>
 
-  <h3>Con Airflow</h3>
+  </pre>
+  <p>Elige una de las dos formas. Ambas escriben en <code>workspace/data/retail.duckdb</code>. Cierra antes las conexiones de los cuadernos. Si falla una etapa, revisa su salida antes de continuar.</p>
+  <h3>Opción A · Desde tu terminal</h3><p>1. Extrae y carga los pedidos en DuckDB con dlt.</p>
+  <div class="code"><pre><code>docker exec lab python /workspace/dlt/mysql_to_duckdb.py</code></pre></div>
+  <p>2. Transforma los datos con dbt. En el proyecto original se crean seis modelos.</p>
+  <div class="code"><pre><code>docker exec -w /workspace/dbt/retail lab dbt run</code></pre></div>
+  <p>3. Busca 11 pruebas superadas y cero errores.</p>
+  <div class="code"><pre><code>docker exec -w /workspace/dbt/retail lab dbt test</code></pre></div>
+  <p>4. Consulta cinco filas del informe de ventas por ciudad.</p>
+  <div class="code"><pre><code>docker exec lab duckdb /workspace/data/retail.duckdb -c "SELECT * FROM main_marts.ventas_por_ciudad LIMIT 5;"</code></pre></div>
+
+  <h3>Opción B · Con Airflow</h3><p>El DAG es una secuencia de tareas. Se lanza manualmente. El planificador ejecuta las tareas en su propio entorno y comparte el archivo con lab.</p>
   <ol>
     <li>Entra en <a href="http://localhost:8082">localhost:8082</a> con <code>admin</code> / <code>admin</code>.</li>
     <li>Activa el DAG <code>elt_retail</code> con el interruptor de la izquierda.</li>
@@ -416,178 +321,41 @@ docker exec lab duckdb /workspace/data/retail.duckdb -c "SELECT * FROM main_mart
 
 <!-- ================================================================ 7 -->
 <section id="operacion">
-  <h2><span class="step">7</span>Apagar, encender, reiniciar</h2>
-  <div class="table-scroll" role="region" aria-label="Tabla: desplaza horizontalmente para ver todas las columnas" tabindex="0"><table>
-    <tr><th>Quiero…</th><th>Comando</th></tr>
-    <tr><td>Apagar al terminar la clase (conserva todo)</td><td><code>docker compose --profile all stop</code></td></tr>
-    <tr><td>Encender en la siguiente sesión</td><td><code>docker compose --profile lake up -d --wait --wait-timeout 600</code></td></tr>
-    <tr><td>Cambiar de escenario</td><td><code>docker compose --profile lake stop</code> y <code>docker compose --profile elt up -d --wait --wait-timeout 600</code></td></tr>
-    <tr><td>Ver logs de un servicio</td><td><code>docker compose logs -f trino</code></td></tr>
-    <tr><td>Recargar <code>retail_db</code></td><td><code>docker compose run --rm retail-init python /workspace/init/retail_init.py --force</code></td></tr>
-    <tr><td>Borrar contenedores (los datos quedan)</td><td><code>docker compose --profile all down</code></td></tr>
-    <tr><td>⚠️ Empezar de cero (borra HDFS, MinIO, MySQL…)</td><td><code>docker compose --profile all down -v</code></td></tr>
-  </table></div>
-  <div class="note">Usa <code>stop</code>/<code>start</code> en el día a día. Que los contenedores de Hadoop
-    queden en <code>Exited (137)</code> tras un <code>stop</code> es normal.</div>
+  <h2><span class="step">7</span>Terminar y volver a clase</h2>
+  <p>Sal de las consolas y guarda tus cuadernos. Para los perfiles del proyecto sin borrar los datos. Kafka se para aparte, como indica el paso 3.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile all stop</code></pre></div>
+
+  <p>Para volver o cambiar de recorrido, abre la misma carpeta y repite el <a href="#arrancar">paso 3</a>. Nunca uses <code>down -v</code> para resolver un error. Elimina los volúmenes del proyecto.</p>
 </section>
 
-<!-- ================================================================ 8 -->
 <section id="aula">
-  <h2 id="tailscale"><span class="step">8</span>Repetir el acceso de aula con Tailscale</h2>
-  <p>Recordatorio para volver a dar el stack a la clase. El equipo de casa es un
-     <strong>Ubuntu 24.04</strong> con Tailscale ya instalada: la misma IP <code>100.x</code> del
-     escritorio remoto. Desde el aula (Windows 11, Windows 10 o Ubuntu 22.04 LTS Desktop) solo se
-     consultan los puertos del stack en esa IP. Sin abrir el router. Sin RDP ni SSH.</p>
-  <p><a href="https://tailscale.com/">Tailscale</a> crea la red privada entre ese Ubuntu y los PCs
-     del aula. Funciona con CG-NAT y cuando el instituto solo deja salir por el 443. Cada consola
-     se abre como en local, cambiando <code>localhost</code> por la IP <code>100.x</code> de casa,
-     no por la IP de la LAN del aula.</p>
-  <div class="warn"><strong>No abras los puertos del stack en el router de casa</strong> y no expongas
-    RDP (3389) ni SSH. Las contraseñas son las de clase (<code>admin</code>, <code>minioadmin</code>,
-    <code>retail</code>) y Jupyter no pide token. Cualquiera en Internet podría borrar HDFS o lanzar
-    trabajos.</div>
+  <h2><span class="step">8</span><span id="tailscale">Acceso al servidor del aula</span></h2>
 
-  <h3>Casa (Ubuntu 24.04)</h3>
-  <p>Tailscale ya está instalada por el escritorio remoto: no la reinstales. Comprueba que sigue
-     conectada y anota la IP. Esa IP es el destino de la política.</p>
-  <div class="code"><pre><code>tailscale status
+  <p>Si el profesor te ha dado una dirección privada, abre únicamente la URL asignada desde el equipo autorizado. <strong>localhost apunta a tu propio ordenador</strong>. No necesitas clonar el proyecto ni ejecutar Docker para consultar el servidor.</p>
+  <div class="warn">Todos compartís los mismos datos. No borres tablas, ficheros ni trabajos. No pegues claves en chats, capturas ni repositorios.</div>
+  <details><summary>Solo para el docente · preparar el acceso privado con Tailscale</summary>
+  <p>Al actualizar, los puertos quedan en 127.0.0.1. Revisa el acceso remoto antes de recrear contenedores. En el servidor Linux comprueba la conexión y la dirección privada.</p><div class="code"><pre><code>tailscale status
 tailscale ip -4</code></pre></div>
-  <p>El equipo tiene que seguir encendido durante la clase. Evita la suspensión: en logind,
-     <code>IdleAction=ignore</code> y <code>HandleLidSwitch=ignore</code>; en el escritorio,
-     <code>sleep-inactive-ac-type</code> en <code>nothing</code>.</p>
-  <div class="code"><pre><code>sudo mkdir -p /etc/systemd/logind.conf.d
-printf '[Login]\nIdleAction=ignore\nHandleLidSwitch=ignore\n' | sudo tee /etc/systemd/logind.conf.d/nosleep.conf
-sudo systemctl restart systemd-logind
-gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'</code></pre></div>
 
-  <h3>Política en el editor de grants</h3>
-  <p>La cuenta es personal (Gmail), plan Free. En la consola abre el <strong>editor de grants</strong>
-     (el JSON de la política actual). No uses las ACL antiguas. La política por defecto, «allow all»,
-     dejaría RDP y SSH visibles en la tailnet: no sirve. Tus equipos siguen entrando a todo; los del
-     aula, solo a los puertos del stack. Pega este JSON y sustituye <code>100.x.x.x</code> por la IP real:</p>
-  <div class="code"><pre><code>{
-  "tagOwners": { "tag:aula": ["autogroup:admin"] },
-  "grants": [
-    { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
-    {
-      "src": ["tag:aula"],
-      "dst": ["100.x.x.x"],
-      "ip": [
-        "tcp:9870", "tcp:9864", "tcp:8088", "tcp:8042",
-        "tcp:9000", "tcp:9001", "tcp:8080", "tcp:8888",
-        "tcp:8889", "tcp:8082", "tcp:10000", "tcp:10002",
-        "tcp:9083", "tcp:3306", "tcp:3307"
-      ]
-    }
-  ]
-}</code></pre></div>
-  <p>9870 es el NameNode, 9864 el DataNode, 8088 el ResourceManager, 8042 el NodeManager, 9000 y 9001
-     MinIO, 8080 Trino, 8888 el JupyterLab del laboratorio, 8889 el Jupyter del cliente Hadoop, 8082
-     Airflow, 10000 y 10002 HiveServer2, 9083 el metastore, 3306 el MySQL del metastore y 3307 el
-     MySQL de retail.</p>
-  <div class="note">Los alumnos comparten <strong>un solo stack</strong>. Lo que uno borre en HDFS,
-    en MinIO o en Airflow lo ven todos. Sirve para mirar las consolas y probar una configuración;
-    no para que cada uno monte su propio clúster.</div>
-
-  <h3>Clave para los alumnos</h3>
-  <p>En <a href="https://login.tailscale.com/admin/settings/keys">Settings → Keys</a> genera una auth key
-     con <strong>Reusable</strong> en ON, caducidad de <strong>90 días</strong>, <strong>Ephemeral</strong>
-     en OFF y <strong>Tags</strong> en ON con la etiqueta <code>tag:aula</code>. La descripción sola
-     no aplica la etiqueta: tiene que quedar marcada en Tags. No la subas al repositorio ni la pegues
-     en un chat. Aquí se escribe siempre como <code>LA_CLAVE</code>.</p>
-  <div class="warn">Una clave anterior quedó expuesta en un chat. Si sigue activa, revócala en la
-    consola y genera otra.</div>
-  <div class="warn"><strong>No ejecutes la clave <code>tag:aula</code> en el Windows del profesor.</strong>
-    Ese equipo ya tenía <code>--exit-node-allow-lan-access</code>. Un <code>tailscale up</code>
-    sin ese flag o sin <code>--reset</code> falla y no debe cambiar la identidad de ese PC.</div>
-
-  <h3>Alumnos: Windows 11 y Windows 10</h3>
-  <p>PowerShell como administrador:</p>
-  <div class="code"><pre><code>winget install tailscale.tailscale
-Restart-Service Tailscale
-tailscale.exe up --auth-key=LA_CLAVE --unattended</code></pre></div>
-  <p>Si no hay <code>winget</code>, descarga el
-     <a href="https://tailscale.com/download/windows">instalador oficial de Tailscale</a> y sigue
-     desde <code>Restart-Service</code>.</p>
-  <div class="warn">No pulses «Log in» de la interfaz gráfica: el equipo entraría con otra cuenta
-    y sin la etiqueta <code>tag:aula</code>.</div>
-  <p>Añade <code>--reset</code> solo si el comando exige flags de una sesión anterior. Si
-     <code>tailscale status</code> muestra <code>NoState</code>, el servicio no está arriba o todavía
-     no hay sesión: <code>Restart-Service Tailscale</code> y repite el <code>up</code>.</p>
-  <p>Comprueba con <code>tailscale status</code> y abre en el navegador
-     <code>http://IP_DE_CASA:PUERTO</code>. La IP es la <code>100.x</code> de casa, no la de la LAN
-     del aula.</p>
-
-  <h3>Alumnos: Ubuntu 22.04 LTS Desktop</h3>
-  <div class="code"><pre><code>curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up --auth-key=LA_CLAVE</code></pre></div>
-  <p>Si el equipo ya está en otra cuenta: <code>sudo tailscale logout</code> y después
-     <code>sudo tailscale up --auth-key=LA_CLAVE</code>. Comprueba con <code>sudo tailscale status</code>
-     y abre la misma URL <code>http://IP_DE_CASA:PUERTO</code>.</p>
-
-  <h3>Consolas</h3>
-  <div class="table-scroll" role="region" aria-label="Tabla: desplaza horizontalmente para ver todas las columnas" tabindex="0"><table>
-    <tr><th>Consola</th><th>Dirección</th><th>Credenciales</th></tr>
-    <tr><td>HDFS NameNode</td><td><code>http://100.x.x.x:9870</code></td><td>—</td></tr>
-    <tr><td>YARN ResourceManager</td><td><code>http://100.x.x.x:8088</code></td><td>—</td></tr>
-    <tr><td>DataNode / NodeManager</td><td><code>:9864</code> y <code>:8042</code></td><td>—</td></tr>
-    <tr><td>MinIO</td><td><code>http://100.x.x.x:9001</code> (API <code>:9000</code>)</td><td><code>minioadmin</code> / <code>minioadmin</code></td></tr>
-    <tr><td>Trino</td><td><code>http://100.x.x.x:8080</code></td><td>cualquier usuario</td></tr>
-    <tr><td>HiveServer2</td><td><code>http://100.x.x.x:10002</code> · JDBC <code>:10000</code></td><td>—</td></tr>
-    <tr><td>Metastore</td><td><code>100.x.x.x:9083</code></td><td>—</td></tr>
-    <tr><td>JupyterLab del laboratorio</td><td><code>http://100.x.x.x:8888</code></td><td>sin token</td></tr>
-    <tr><td>Jupyter del cliente Hadoop</td><td><code>http://100.x.x.x:8889</code></td><td>sin token</td></tr>
-    <tr><td>Airflow</td><td><code>http://100.x.x.x:8082</code></td><td><code>admin</code> / <code>admin</code></td></tr>
-    <tr><td>MySQL <code>retail_db</code></td><td><code>100.x.x.x:3307</code></td><td><code>retail</code> / <code>retail</code></td></tr>
-    <tr><td>MySQL del metastore</td><td><code>100.x.x.x:3306</code></td><td><code>hive</code> / <code>hive</code></td></tr>
-  </table></div>
-
-  <h3>Si quiero volver a hacerlo</h3>
-  <ol>
-    <li>Stack en marcha en casa.</li>
-    <li>IP de <code>tailscale ip -4</code> anotada.</li>
-    <li>Política guardada en el editor de grants, con esa IP y solo esos puertos.</li>
-    <li>Clave reusable, 90 días, Ephemeral en OFF, con <code>tag:aula</code>.</li>
-    <li>En el alumno: instalar, <code>up --unattended</code> o <code>sudo up</code>, sin el login gráfico.</li>
-    <li>Probar un puerto (por ejemplo el 9870) y confirmar que el 22 y el 3389 no responden desde el alumno.</li>
-  </ol>
+  <p>Para mostrar únicamente la consola del NameNode, añade a .env del servidor <code>BIND_9870=100.x.x.x</code> sustituyendo la dirección por la IPv4 de Tailscale del propio servidor. La interfaz debe estar activa antes del arranque. Repite el arranque de lake. Ese puerto pasa a responder en esa IP en vez de localhost. Deja los demás en local.</p>
+  <p>Autoriza solo equipos gestionados y el puerto TCP 9870 de ese servidor. Revisa los permisos anteriores que pudieran permitir más acceso. Prueba desde un equipo autorizado y otro sin permiso. Compartir una consola no garantiza acceso de solo lectura. Para una demostración sin interacción, comparte pantalla.</p>
+  <p>Gestiona las altas individualmente y retira accesos al terminar. Revoca cualquier clave expuesta y revisa los equipos registrados. No expongas Jupyter sin autenticación, las bases de datos ni el router. Para volver al modo local, quita el ajuste y repite el arranque.</p></details>
 </section>
 
-<!-- ================================================================ ? -->
 <section id="problemas">
   <h2><span class="step">?</span>Problemas frecuentes</h2>
 
-  <details><summary><code>docker compose up</code> no arranca nada</summary>
-    <p>Falta el profile. Usa <code>--profile lake</code>, <code>--profile elt</code> o <code>--profile all</code>.</p></details>
-
-  <details><summary>The container name "/namenode" is already in use</summary>
-    <p>Está levantado el clúster mínimo (<code>docker-compose.yml</code>), que usa los mismos nombres.
-       Apágalo con <code>docker compose -f docker-compose.yml down</code> y repite.</p></details>
-
-  <details><summary>Ports are not available: 8080, 3306…</summary>
-    <p>Otra aplicación usa ese puerto: Trino u otra aplicación (8080); Kafka UI utiliza 8083, un MySQL instalado en el equipo (3306)…
-       Párala o cambia el puerto publicado en <code>docker-compose.stack.yml</code>.</p></details>
-
-  <details><summary>namenode unhealthy / dependency failed to start</summary>
-    <p>Consulta <code>docker compose logs --tail 100 namenode hdfs-init dnnm</code>. Si sólo falta tiempo, repite el arranque; si hay errores de disco o configuración, resuélvelos primero.
-       Levanta <code>lake</code> y <code>elt</code> por separado en vez de <code>all</code>.</p></details>
-
-  <details><summary>Trino: hive-metastore:9083 Read timed out</summary>
-    <p>El metastore aún no está listo o el equipo está saturado. Comprueba con
-       <code>docker compose ps</code> que <code>hive-metastore</code> está <em>healthy</em> y reintenta.</p></details>
-
-  <details><summary>Trino: Partition location does not exist</summary>
-    <p>Un <code>CREATE TABLE … AS</code> se interrumpió y quedó la tabla registrada sin datos.
-       Haz <code>DROP TABLE</code> y vuelve a crearla.</p></details>
-
-  <details><summary>Airflow: Cannot open file "/workspace/data/retail.duckdb"</summary>
-    <p>Lo tiene abierto un cuaderno del lab, o (en Linux) <code>AIRFLOW_UID</code> no coincide con tu
-       usuario. Cierra la conexión del cuaderno y guarda tu UID en <code>.env</code> como se explica al principio y repite <code>up</code>.</p></details>
-
-  <details><summary>Docker Desktop: Internal Server Error</summary>
-    <p>El motor no responde. Comprueba <code>docker version</code>, el espacio libre y los diagnósticos de Docker Desktop. Puede deberse a WSL o al almacenamiento; no se puede deducir la causa sólo del error 500. No uses un restablecimiento de fábrica ni borres volúmenes sin copia.</p></details>
+  <details><summary>Solo aparece Client, error 500 o acceso denegado</summary><p>Comprueba el arranque de Docker Desktop o el servicio Docker de Ubuntu y los permisos de tu cuenta. Verifica el contexto habitual. No restablezcas Docker ni borres volúmenes.</p><div class="code"><pre><code>docker context show
+docker version</code></pre></div>
+</details>
+  <details><summary>Faltan servicios o el puerto o nombre ya está ocupado</summary><p>Revisa la carpeta, el archivo -f, el perfil y si tienes COMPOSE_PROFILES definido. Identifica el proyecto anterior. Un contenedor parado aún reserva su nombre. No borres contenedores ajenos. Si tienes otro Hadoop, consulta al profesor antes de retirarlo.</p><div class="code"><pre><code>docker compose ls -a
+docker ps -a</code></pre></div>
+</details>
+  <details><summary>Tiempo agotado, unhealthy o Exited distinto de 0</summary><p>En el paso 4 busca el primer servicio que falla. Para ver sus últimas líneas cambia namenode por su nombre. El código 137 indica una terminación forzada. Comprueba si Docker detectó falta de memoria y revisa también el espacio libre.</p><div class="code"><pre><code>docker compose -f docker-compose.stack.yml --profile all logs --tail 100 namenode
+docker inspect --format "{{.State.OOMKilled}}" namenode</code></pre></div>
+<p>Si falla MySQL con un volumen antiguo, verifica las credenciales de esa instalación. Si falta una ruta de una tabla, revisa su ubicación y el almacenamiento antes de recrearla.</p></details>
+  <details><summary>DuckDB está bloqueado o no puedo escribir</summary><p>Cierra la conexión con <code>con.close()</code> si se llama con. Comprueba que no hay otro proceso ELT activo. En Ubuntu compara AIRFLOW_UID con <code>id -u</code> y revisa el propietario de workspace. Repite el arranque tras corregir .env.</p></details>
+  <p>Si necesitas ayuda, indica el sistema, perfil, comando, estado y primer error. Oculta claves y tokens. El <a href="validacion-2026-10-28.txt">informe de octubre</a> describe pruebas anteriores en Windows. No certifica esta revisión ni una descarga desde cero.</p>
 </section>
-
 <footer>
   <p>Clúster Hadoop y adaptación: IES Ataúlfo Argenta, Big Data Aplicado.</p>
   <p>Stack docente: credenciales triviales y permisos abiertos. No lo expongas a Internet.</p>
@@ -606,22 +374,20 @@ sudo tailscale up --auth-key=LA_CLAVE</code></pre></div>
     btn.className = "copy";
     btn.textContent = "Copiar";
     btn.addEventListener("click", function () {
-      navigator.clipboard.writeText(block.querySelector("code").innerText).then(function () {
+      Promise.resolve().then(function () {
+        return navigator.clipboard.writeText(block.querySelector("code").textContent);
+      }).then(function () {
         btn.textContent = "¡Copiado!";
         setTimeout(function () { btn.textContent = "Copiar"; }, 1500);
+      }).catch(function () {
+        var range = document.createRange();
+        range.selectNodeContents(block.querySelector("code"));
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        btn.textContent = "Seleccionado · Ctrl+C";
       });
     });
     block.appendChild(btn);
-  });
-  document.querySelectorAll(".tabs").forEach(function (tabs) {
-    tabs.querySelectorAll("button.t").forEach(function (b) {
-      b.addEventListener("click", function () {
-        tabs.querySelectorAll("button.t").forEach(function (x) { x.classList.remove("active"); });
-        tabs.querySelectorAll(".panel").forEach(function (p) { p.classList.remove("active"); });
-        b.classList.add("active");
-        tabs.querySelector('[data-panel="' + b.dataset.tab + '"]').classList.add("active");
-      });
-    });
   });
 </script>
 </body>
