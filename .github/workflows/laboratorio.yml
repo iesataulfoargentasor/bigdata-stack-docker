@@ -93,8 +93,11 @@ jobs:
             elt|all)
               web 8888
               web 8082
-              curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"type":"notebook","content":{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[]}}' http://127.0.0.1:8888/api/contents/prueba.ipynb | jq -e '.name=="prueba.ipynb"'
-              web 8888/api/contents/prueba.ipynb
+              curl -fsSL -c /tmp/cookies http://127.0.0.1:8888/lab -o /dev/null
+              xsrf=$(awk '$6=="_xsrf" {print $7}' /tmp/cookies)
+              test -n "$xsrf"
+              curl -fsS -b /tmp/cookies -H "X-XSRFToken: $xsrf" -X PUT -H 'Content-Type: application/json' -d '{"type":"notebook","content":{"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[]}}' http://127.0.0.1:8888/api/contents/prueba.ipynb | jq -e '.name=="prueba.ipynb"'
+              curl -fsS -b /tmp/cookies http://127.0.0.1:8888/api/contents/prueba.ipynb | jq -e '.content.nbformat==4'
               docker exec lab python /workspace/dlt/mysql_to_duckdb.py
               docker exec -w /workspace/dbt/retail lab dbt run
               docker exec -w /workspace/dbt/retail lab dbt test
