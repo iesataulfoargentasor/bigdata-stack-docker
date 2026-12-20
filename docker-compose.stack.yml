@@ -481,14 +481,17 @@ services:
     <<: *airflow-common
     profiles: ["airflow", "elt", "all"]
     container_name: airflow-init
-    entrypoint: /bin/bash
+    # El entrypoint de Airflow registra el UID del anfitrión antes de ejecutar bash.
     command:
+      - bash
       - -c
       - |
         set -e
         airflow db migrate
-        airflow users create --username admin --password admin \
-          --firstname Admin --lastname Clase --role Admin --email admin@example.com || true
+        if ! airflow users list --output json | python -c 'import json,sys; sys.exit(not any(u["username"]=="admin" for u in json.load(sys.stdin)))'; then
+          airflow users create --username admin --password admin \
+            --firstname Admin --lastname Clase --role Admin --email admin@example.com
+        fi
     depends_on:
       postgres-airflow:
         condition: service_healthy
