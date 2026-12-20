@@ -124,7 +124,7 @@ services:
     hostname: namenode
     command: ["bash", "/opt/bd/start-daemons.sh"]
     ports:
-      - "9870:9870"
+      - "${BIND_9870:-127.0.0.1}:9870:9870"
     volumes:
       - ./NameNode/Config-files/start-daemons-namenode.sh:/opt/bd/start-daemons.sh:ro
       - namenode-data:/var/data/hadoop/hdfs
@@ -147,7 +147,7 @@ services:
     hostname: resourcemanager
     command: ["bash", "/opt/bd/start-daemons.sh"]
     ports:
-      - "8088:8088"
+      - "${BIND_8088:-127.0.0.1}:8088:8088"
     volumes:
       - ./ResourceManager/Config-files/start-daemons-resourcemanager.sh:/opt/bd/start-daemons.sh:ro
     networks:
@@ -173,8 +173,8 @@ services:
       resourcemanager:
         condition: service_healthy
     ports:
-      - "9864:9864"
-      - "8042:8042"
+      - "${BIND_9864:-127.0.0.1}:9864:9864"
+      - "${BIND_8042:-127.0.0.1}:8042:8042"
     volumes:
       - ./DataNode-NodeManager/Config-files/start-daemons-dnnm.sh:/opt/bd/start-daemons.sh:ro
       - datanode-data:/var/data/hadoop/hdfs
@@ -205,7 +205,7 @@ services:
       dnnm:
         condition: service_healthy
     ports:
-      - "8889:8889"
+      - "${BIND_8889:-127.0.0.1}:8889:8889"
     volumes:
       - ./notebooks:/media/notebooks
     networks:
@@ -244,8 +244,8 @@ services:
       MINIO_ROOT_PASSWORD: minioadmin
       MINIO_CONSOLE_PORT_NUMBER: "9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${BIND_9000:-127.0.0.1}:9000:9000"
+      - "${BIND_9001:-127.0.0.1}:9001:9001"
     volumes:
       - minio-data:/bitnami/minio/data
     networks:
@@ -292,13 +292,13 @@ services:
       MYSQL_USER: hive
       MYSQL_PASSWORD: hive
     ports:
-      - "3306:3306"
+      - "${BIND_3306:-127.0.0.1}:3306:3306"
     volumes:
       - mysql-metastore-data:/var/lib/mysql
     networks:
       - hadoop-net
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -proot --silent"]
+      test: ["CMD-SHELL", 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP -h 127.0.0.1 -u "$${MYSQL_USER}" "$${MYSQL_DATABASE}" -e "SELECT 1"']
       interval: 5s
       timeout: 5s
       retries: 30
@@ -323,7 +323,7 @@ services:
         -Djavax.jdo.option.ConnectionUserName=hive
         -Djavax.jdo.option.ConnectionPassword=hive
     ports:
-      - "9083:9083"
+      - "${BIND_9083:-127.0.0.1}:9083:9083"
     depends_on:
       mysql-metastore:
         condition: service_healthy
@@ -355,8 +355,8 @@ services:
     tmpfs:
       - /opt/hive/run:mode=1777
     ports:
-      - "10000:10000"
-      - "10002:10002"
+      - "${BIND_10000:-127.0.0.1}:10000:10000"
+      - "${BIND_10002:-127.0.0.1}:10002:10002"
     depends_on:
       hive-metastore:
         condition: service_healthy
@@ -381,7 +381,7 @@ services:
       retries: 30
       start_period: 120s
     ports:
-      - "8080:8080"
+      - "${BIND_8080:-127.0.0.1}:8080:8080"
     volumes:
       - ./Trino/catalog:/etc/trino/catalog:ro
       - ./Trino/hadoop:/etc/trino/hadoop:ro
@@ -411,13 +411,13 @@ services:
       MYSQL_USER: retail
       MYSQL_PASSWORD: retail
     ports:
-      - "3307:3306"
+      - "${BIND_3307:-127.0.0.1}:3307:3306"
     volumes:
       - mysql-retail-data:/var/lib/mysql
     networks:
       - hadoop-net
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -proot --silent"]
+      test: ["CMD-SHELL", 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP -h 127.0.0.1 -u "$${MYSQL_USER}" "$${MYSQL_DATABASE}" -e "SELECT 1"']
       interval: 5s
       timeout: 5s
       retries: 30
@@ -447,7 +447,7 @@ services:
       RETAIL_MYSQL_URL: mysql+pymysql://retail:retail@mysql-retail:3306/retail_db
       RETAIL_DUCKDB_PATH: /workspace/data/retail.duckdb
     ports:
-      - "8888:8888"
+      - "${BIND_8888:-127.0.0.1}:8888:8888"
     depends_on:
       retail-init:
         condition: service_completed_successfully
@@ -481,14 +481,17 @@ services:
     <<: *airflow-common
     profiles: ["airflow", "elt", "all"]
     container_name: airflow-init
-    entrypoint: /bin/bash
+    # El entrypoint de Airflow registra el UID del anfitrión antes de ejecutar bash.
     command:
+      - bash
       - -c
       - |
         set -e
         airflow db migrate
-        airflow users create --username admin --password admin \
-          --firstname Admin --lastname Clase --role Admin --email admin@example.com || true
+        if ! airflow users list --output json | python -c 'import json,sys; sys.exit(not any(u["username"]=="admin" for u in json.load(sys.stdin)))'; then
+          airflow users create --username admin --password admin \
+            --firstname Admin --lastname Clase --role Admin --email admin@example.com
+        fi
     depends_on:
       postgres-airflow:
         condition: service_healthy
@@ -500,7 +503,7 @@ services:
     container_name: airflow-webserver
     command: webserver
     ports:
-      - "8082:8080"
+      - "${BIND_8082:-127.0.0.1}:8082:8080"
     depends_on:
       airflow-init:
         condition: service_completed_successfully

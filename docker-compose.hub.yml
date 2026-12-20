@@ -20,7 +20,7 @@ services:
     hostname: namenode
     command: ["bash", "/opt/bd/start-daemons.sh"]
     ports:
-      - "9870:9870"
+      - "${BIND_9870:-127.0.0.1}:9870:9870"
     volumes:
       - ./NameNode/Config-files/start-daemons-namenode.sh:/opt/bd/start-daemons.sh:ro
       - namenode-data:/var/data/hadoop/hdfs
@@ -39,7 +39,7 @@ services:
     hostname: resourcemanager
     command: ["bash", "/opt/bd/start-daemons.sh"]
     ports:
-      - "8088:8088"
+      - "${BIND_8088:-127.0.0.1}:8088:8088"
     volumes:
       - ./ResourceManager/Config-files/start-daemons-resourcemanager.sh:/opt/bd/start-daemons.sh:ro
     networks:
@@ -62,8 +62,8 @@ services:
       resourcemanager:
         condition: service_healthy
     ports:
-      - "9864:9864"
-      - "8042:8042"
+      - "${BIND_9864:-127.0.0.1}:9864:9864"
+      - "${BIND_8042:-127.0.0.1}:8042:8042"
     volumes:
       - ./DataNode-NodeManager/Config-files/start-daemons-dnnm.sh:/opt/bd/start-daemons.sh:ro
       - datanode-data:/var/data/hadoop/hdfs
@@ -91,7 +91,7 @@ services:
       dnnm:
         condition: service_healthy
     ports:
-      - "8889:8889"
+      - "${BIND_8889:-127.0.0.1}:8889:8889"
     volumes:
       - ./notebooks:/media/notebooks
     networks:
